@@ -14,6 +14,9 @@
  */
 
 #include "av_hardware_memory.h"
+#include <cinttypes>
+#include <sys/stat.h>
+#include <sys/types.h>
 #include <unistd.h>
 #include <unordered_map>
 #include "ashmem.h"
@@ -84,6 +87,32 @@ int32_t AVHardwareAllocator::GetFileDescriptor()
     return fd_;
 }
 
+int64_t AVHardwareAllocator::GetFdSize()
+{
+#ifdef MEDIA_OHOS
+    struct stat st {};
+    if (fstat(fd_, &st) != 0) {
+        MEDIA_LOG_E("fstat failed, fd = " PUBLIC_LOG_D32, fd_);
+        return -1;
+    }
+    int64_t fdSize = static_cast<int64_t>(st.st_size);
+    if (fdSize > 0) {
+        return fdSize;
+    }
+    off_t end = lseek(fd_, 0, SEEK_END);
+    if (end <= 0) {
+        MEDIA_LOG_E("fd size unqueryable, fd = " PUBLIC_LOG_D32, fd_);
+        return -1;
+    }
+    fdSize = static_cast<int64_t>(end);
+    (void)lseek(fd_, 0, SEEK_SET);
+    MEDIA_LOG_I("fstat st_size is 0, lseek fallback size = %{public}" PRId64 ", fd = " PUBLIC_LOG_D32, fdSize, fd_);
+    return fdSize;
+#else
+    return -1;
+#endif
+}
+
 Status AVHardwareAllocator::MapMemoryAddr()
 {
 #ifdef MEDIA_OHOS
@@ -98,10 +127,15 @@ Status AVHardwareAllocator::MapMemoryAddr()
         }
         return Status::ERROR_NO_MEMORY;
     };
+    FALSE_RETURN_V_MSG_E(fd_ > 0, Status::ERROR_INVALID_OPERATION, "fd is invalid, fd = " PUBLIC_LOG_D32, fd_);
     FALSE_RETURN_V_MSG_E(capacity_ > 0, Status::ERROR_INVALID_DATA, "capacity is invalid, capacity = " PUBLIC_LOG_D32,
                          capacity_);
+    int64_t fdSize = GetFdSize();
+    FALSE_RETURN_V_MSG_E(fdSize > 0, Status::ERROR_INVALID_DATA, "get fd size failed, fd = " PUBLIC_LOG_D32, fd_);
+    FALSE_RETURN_V_MSG_E(capacity_ <= fdSize, Status::ERROR_INVALID_DATA,
+                         "capacity not match fd, capacity = " PUBLIC_LOG_D32 ", fdSize = %{public}" PRId64, capacity_,
+                         fdSize);
     unsigned int prot = PROT_READ | PROT_WRITE;
-    FALSE_RETURN_V_MSG_E(fd_ > 0, Status::ERROR_INVALID_OPERATION, "fd is invalid, fd = " PUBLIC_LOG_D32, fd_);
     if (memFlag_ == MemoryFlag::MEMORY_READ_ONLY) {
         prot &= ~PROT_WRITE;
     } else if (memFlag_ == MemoryFlag::MEMORY_WRITE_ONLY) {
