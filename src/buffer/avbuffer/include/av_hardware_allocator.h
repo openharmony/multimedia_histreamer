@@ -36,6 +36,7 @@ public:
 private:
     AVHardwareAllocator();
     Status MapMemoryAddr();
+    int64_t GetFdSize();
 
     int32_t fd_;
     int32_t capacity_;
