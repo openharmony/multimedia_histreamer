@@ -108,6 +108,12 @@ Status AVSharedMemoryExt::Init(MessageParcel &parcel)
     int32_t fd = parcel.ReadFileDescriptor();
     FALSE_RETURN_V_MSG_E(fd > 0, Status::ERROR_INVALID_DATA, "File descriptor is invalid");
     fd_ = dup(fd);
+    FALSE_RETURN_V_MSG_E(fd_ > 0, Status::ERROR_INVALID_DATA, "dup File descriptor is invalid");
+    {
+        int ashmemSize = AshmemGetSize(fd_);
+        FALSE_RETURN_V_MSG_E(ashmemSize == capacity_, Status::ERROR_INVALID_DATA,
+                             "AshmemGetSize not equal capacity, ashmemSize = " PUBLIC_LOG_D32, ashmemSize);
+    }
 
     memFlag_ = static_cast<MemoryFlag>(parcel.ReadUint32());
     MEDIA_LOG_DD("enter init, instance: 0x%{public}06" PRIXPTR ", name = %{public}s", FAKE_POINTER(this),
@@ -194,6 +200,10 @@ Status AVSharedMemoryExt::MapMemoryAddr()
     };
     FALSE_RETURN_V_MSG_E(capacity_ > 0, Status::ERROR_INVALID_DATA, "size is invalid, size = " PUBLIC_LOG_D32,
                          capacity_);
+    FALSE_RETURN_V_MSG_E(fd_ > 0, Status::ERROR_INVALID_DATA, "fd is invalid, fd = " PUBLIC_LOG_D32, fd_);
+    int ashmemSize = AshmemGetSize(fd_);
+    FALSE_RETURN_V_MSG_E(ashmemSize == capacity_, Status::ERROR_INVALID_DATA,
+                         "AshmemGetSize not equal capacity, ashmemSize = " PUBLIC_LOG_D32, ashmemSize);
     unsigned int prot = PROT_READ | PROT_WRITE;
     if (memFlag_ == MemoryFlag::MEMORY_READ_ONLY) {
         prot &= ~PROT_WRITE;
